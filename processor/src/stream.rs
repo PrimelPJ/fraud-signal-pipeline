@@ -135,31 +135,44 @@ impl FeatureExtractor {
         count_score.max(spend_score)
     }
 
-    /// Compute Shannon entropy of a string, normalized to [0, 100].
-    /// High entropy (random-looking strings) is correlated with
-    /// synthetic/bot-generated merchant names.
+    /// Score how synthetic a merchant name looks, in [0, 100].
+    ///
+    /// Shannon entropy does not work here: a short name like "Shopify Inc" has
+    /// all distinct characters, so it scores as high as random junk of the same
+    /// length. Instead this looks at two things bot-generated names have and real
+    /// card descriptors do not:
+    /// - symbols outside normal descriptor punctuation (`@`, `$`, `!`, ...)
+    /// - repeated lower-to-upper case flips inside one word ("aB3dE6"), beyond the
+    ///   one a camel-cased brand like "PayPal" or "McDonald" has
+    /// Digits mixed with letters are not counted: processor codes such as
+    /// "AMZN Mktp US*2K4AB1" are normal.
     fn shannon_entropy_score(s: &str) -> f64 {
-        if s.is_empty() {
+        const DESCRIPTOR_PUNCT: &str = "&.,'-*/#";
+        if s.trim().is_empty() {
             return 100.0; // Empty merchant name is maximally suspicious
         }
 
-        let mut freq: HashMap<char, usize> = HashMap::new();
-        for c in s.chars() {
-            *freq.entry(c).or_insert(0) += 1;
-        }
+        let chars: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
+        let odd_symbols = chars
+            .iter()
+            .filter(|c| !c.is_alphanumeric() && !DESCRIPTOR_PUNCT.contains(**c))
+            .count();
+        let symbol_score = odd_symbols as f64 / chars.len() as f64 * 300.0;
 
-        let len = s.len() as f64;
-        let entropy: f64 = freq.values().map(|&count| {
-            let p = count as f64 / len;
-            -p * p.log2()
-        }).sum();
+        let extra_flips: usize = s
+            .split_whitespace()
+            .map(|word| {
+                let w: Vec<char> = word.chars().collect();
+                let flips = w
+                    .windows(2)
+                    .filter(|p| p[0].is_lowercase() && p[1].is_uppercase())
+                    .count();
+                flips.saturating_sub(1)
+            })
+            .sum();
+        let flip_score = extra_flips as f64 * 20.0;
 
-        // Normalize: typical English text ~3.5 bits; random ~6+ bits
-        // Map to [0, 100] where 0 = normal, 100 = maximally random
-        let normalized = (entropy / 6.0 * 100.0).clamp(0.0, 100.0);
-
-        // Scores below 40 are within normal range — suppress them
-        (if normalized < 40.0 { 0.0 } else { normalized - 40.0 }) * (100.0 / 60.0)
+        (symbol_score + flip_score).clamp(0.0, 100.0)
     }
 }
 
@@ -316,7 +329,36 @@ mod tests {
     #[test]
     fn test_entropy_random_string() {
         let score = FeatureExtractor::shannon_entropy_score("xK7@#mQ2$Lv!9");
-        assert!(score > 60.0, "Random string should have high entropy");
+        assert!(score > 70.0, "Random string should score high, got {score}");
+    }
+
+    #[test]
+    fn test_entropy_real_descriptors_stay_low() {
+        for name in [
+            "Shopify Inc",
+            "AMZN Mktp US*2K4AB1",
+            "SQ *BLUE BOTTLE COFFEE",
+            "PayPal *EBAY",
+            "McDonald's #4521",
+            "7-Eleven",
+            "Café Olé",
+        ] {
+            let score = FeatureExtractor::shannon_entropy_score(name);
+            assert!(score <= 20.0, "{name:?} scored {score}");
+        }
+    }
+
+    #[test]
+    fn test_entropy_synthetic_names_trigger_rule() {
+        for name in ["xK7@#mQ2$Lv!9", "q9Z!r$T2@wP", "shop!!@@$$"] {
+            let score = FeatureExtractor::shannon_entropy_score(name);
+            assert!(score > 70.0, "{name:?} scored {score}, ENTROPY_MERCHANT needs > 70");
+        }
+    }
+
+    #[test]
+    fn test_entropy_empty_name_is_max() {
+        assert_eq!(FeatureExtractor::shannon_entropy_score("   "), 100.0);
     }
 
     #[test]
