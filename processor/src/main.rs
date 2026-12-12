@@ -30,7 +30,6 @@ use stream::{FeatureExtractor, RuleEngine, SignalEmitter};
 const RULE_WEIGHT:         f64 = 0.50;
 const VELOCITY_WEIGHT:     f64 = 0.30;
 const ENTROPY_WEIGHT:      f64 = 0.20;
-const CHANNEL_RISK_WEIGHT: f64 = 0.10; // Reserved for channel-aware scoring
 
 // ---------------------------------------------------------------------------
 // Decision thresholds
@@ -331,5 +330,16 @@ async fn main() -> Result<()> {
                 consumer.commit_message(&msg, CommitMode::Async)?;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod weight_tests {
+    use super::*;
+
+    #[test]
+    fn score_weights_sum_to_one() {
+        let total = RULE_WEIGHT + VELOCITY_WEIGHT + ENTROPY_WEIGHT;
+        assert!((total - 1.0).abs() < 1e-9, "weights sum to {total}");
     }
 }
