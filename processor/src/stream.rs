@@ -113,7 +113,7 @@ impl FeatureExtractor {
     /// Map (count, spend) over a 60s window to a normalized anomaly score.
     /// Thresholds derived from empirical P99 account behavior distributions.
     fn velocity_to_score(count: u32, spend_cents: u64) -> f64 {
-        let count_score = match count {
+        let count_score: f64 = match count {
             0..=3   => 0.0,
             4..=8   => 25.0,
             9..=15  => 55.0,
@@ -159,7 +159,7 @@ impl FeatureExtractor {
         let normalized = (entropy / 6.0 * 100.0).clamp(0.0, 100.0);
 
         // Scores below 40 are within normal range — suppress them
-        if normalized < 40.0 { 0.0 } else { normalized - 40.0 } * (100.0 / 60.0)
+        (if normalized < 40.0 { 0.0 } else { normalized - 40.0 }) * (100.0 / 60.0)
     }
 }
 
@@ -289,6 +289,7 @@ impl SignalEmitter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Decision;
 
     fn make_txn(mcc: u16, amount: u64, country: &str, device: &str) -> RawTransaction {
         RawTransaction {
