@@ -61,9 +61,7 @@ $$F(t) = \alpha \cdot R(t) + \beta \cdot V(t) + \gamma \cdot E(t)$$
 Where:
 - $R(t)$ — Deterministic rule engine hit score $\in \{0, 1, \ldots, n\}$ (count of triggered rules, weighted by severity)
 - $V(t)$ — Velocity anomaly score derived from a **count-min sketch** over a 5-minute sliding window
-- $E(t)$ — String entropy score for merchant name and IP fields using **Shannon entropy**:
-
-$$H(X) = -\sum_{i} p_i \log_2 p_i$$
+- $E(t)$ — Merchant name anomaly score in $[0, 100]$: the share of unusual symbols (anything outside letters, digits and normal descriptor punctuation `& . , ' - * / #`) times 300, plus 20 for each extra lower-to-upper case flip inside a word. Shannon entropy was used before, but on short names it cannot tell a real name like "Shopify Inc" from random characters, since both have all-distinct characters.
 
 Hyperparameters $(\alpha, \beta, \gamma)$ default to $(0.50, 0.30, 0.20)$ and are tunable at runtime.
 
